@@ -1,0 +1,27 @@
+# --- 1. Entorno Virtual (¡CRÍTICO!) ---
+# Nunca subas las librerías instaladas, pesan mucho y cada PC las instala diferente.
+venv/
+env/
+.env
+
+__pycache__/
+*.pyc
+
+data/
+
+.vscode/
+
+# --- 5. Archivos de Sistema Operativo ---
+.DS_Store
+Thumbs.db
+
+# --- 6. Notebooks (Jupyter) ---
+.ipynb_checkpoints/
+
+# --- 7. Modelos Pesados (Opcional) ---
+# GitHub tiene un límite de 100MB por archivo.
+# Tu archivo .onnx (si es ligero para la web) SÍ deberías subirlo.
+# Pero si tienes checkpoints de entrenamiento pesados (.pt, .h5), ignóralos:
+# *.pt
+# *.h5
+# *.keras
