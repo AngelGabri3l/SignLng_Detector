@@ -6,6 +6,7 @@ import torchvision.transforms as transforms
 from torch.utils.data import DataLoader
 import os
 import json
+import matplotlib.pyplot as plt # <--- NUEVO: Importar librería de gráficos
 
 # ==========================================
 # 1. DEFINICIÓN DEL MODELO (RGB - 3 CANALES)
@@ -13,7 +14,6 @@ import json
 class CNN_ASL_RGB(nn.Module):
     def __init__(self, num_classes):
         super().__init__()
-        # Entrada: 3 canales (R, G, B) -> Salida: 32 filtros
         self.features = nn.Sequential(
             nn.Conv2d(3, 32, kernel_size=3, padding=1),
             nn.ReLU(),
@@ -28,14 +28,13 @@ class CNN_ASL_RGB(nn.Module):
             nn.MaxPool2d(2, 2)  # 16 -> 8
         )
         
-        # Tamaño aplanado: 128 canales * 8 * 8 píxeles
         self.fc_size = 128 * 8 * 8
         
         self.classifier = nn.Sequential(
             nn.Flatten(),
             nn.Linear(self.fc_size, 512),
             nn.ReLU(),
-            nn.Dropout(0.5), # Apaga neuronas para evitar memorización
+            nn.Dropout(0.5),
             nn.Linear(512, num_classes)
         )
 
@@ -45,22 +44,17 @@ class CNN_ASL_RGB(nn.Module):
         return x
 
 # ==========================================
-# 2. CARGA DE DATOS + DATA AUGMENTATION FUERTE
+# 2. CARGA DE DATOS + DATA AUGMENTATION
 # ==========================================
 def load_data(root_dir, batch_size=32):
-    # Aquí está la magia para tus pocas fotos:
     transform = transforms.Compose([
         transforms.Resize((64, 64)),
-        
-        # --- AUMENTO DE DATOS (El truco) ---
-        transforms.RandomRotation(15),      # Rotar +/- 15 grados
-        transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3), # Cambiar luz
-        transforms.RandomHorizontalFlip(p=0.5), # Efecto espejo (ayuda a generalizar)
-        transforms.RandomAffine(degrees=0, translate=(0.1, 0.1)), # Mover imagen un 10%
-        # -----------------------------------
-
-        transforms.ToTensor(), # Convierte a [0, 1]
-        transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)) # Normaliza a [-1, 1]
+        transforms.RandomRotation(15),
+        transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3),
+        transforms.RandomHorizontalFlip(p=0.5),
+        transforms.RandomAffine(degrees=0, translate=(0.1, 0.1)),
+        transforms.ToTensor(),
+        transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
     ])
 
     train_dataset = torchvision.datasets.ImageFolder(
@@ -69,13 +63,12 @@ def load_data(root_dir, batch_size=32):
     )
     
     print(f"Clases detectadas: {len(train_dataset.classes)}")
-    print(f"Clases: {train_dataset.classes}")
     return DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
 
 # ==========================================
-# 3. ENTRENAMIENTO
+# 3. ENTRENAMIENTO (MODIFICADO PARA GUARDAR HISTORIAL)
 # ==========================================
-def train(model, loader, epochs=15): # Aumentamos a 15 epochs
+def train(model, loader, epochs=15):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Entrenando en: {device}")
     model.to(device)
@@ -84,6 +77,12 @@ def train(model, loader, epochs=15): # Aumentamos a 15 epochs
     criterion = nn.CrossEntropyLoss()
     
     model.train()
+
+    # --- NUEVO: Listas para guardar los datos ---
+    historial = {
+        'loss': [],
+        'accuracy': []
+    }
 
     for epoch in range(epochs):
         running_loss = 0.0
@@ -104,40 +103,75 @@ def train(model, loader, epochs=15): # Aumentamos a 15 epochs
             total += labels.size(0)
             correct += (predicted == labels).sum().item()
             
-        acc = 100 * correct / total
-        print(f"Epoch {epoch+1}/{epochs} | Loss: {running_loss/len(loader):.4f} | Acc: {acc:.2f}%")
+        # Calcular métricas de la época
+        epoch_loss = running_loss / len(loader)
+        epoch_acc = 100 * correct / total
+        
+        # --- NUEVO: Guardar en el historial ---
+        historial['loss'].append(epoch_loss)
+        historial['accuracy'].append(epoch_acc)
+        
+        print(f"Epoch {epoch+1}/{epochs} | Loss: {epoch_loss:.4f} | Acc: {epoch_acc:.2f}%")
+        
+    return historial # Devolvemos los datos para graficar
 
 # ==========================================
-# 4. EXPORTAR A ONNX (RGB)
+# 4. EXPORTAR A ONNX
 # ==========================================
 def export_onnx(model, path):
     print(f"\nExportando a {path}...")
     model.eval()
-    model.to("cpu") # Exportar siempre en CPU
-    
-    # Input dummy: 1 imagen, 3 canales (RGB), 64x64
+    model.to("cpu")
     dummy_input = torch.randn(1, 3, 64, 64)
-    
     torch.onnx.export(
-        model,
-        dummy_input,
-        path,
-        input_names=["input"],
-        output_names=["output"],
+        model, dummy_input, path,
+        input_names=["input"], output_names=["output"],
         dynamic_axes={"input": {0: "batch_size"}, "output": {0: "batch_size"}},
         opset_version=12
     )
     print("✅ Exportación completa.")
 
 # ==========================================
+# 5. NUEVA FUNCIÓN: GRAFICAR
+# ==========================================
+def graficar_entrenamiento(historial):
+    epochs = range(1, len(historial['loss']) + 1)
+
+    plt.figure(figsize=(12, 5))
+
+    # Gráfico de Pérdida (Loss)
+    plt.subplot(1, 2, 1)
+    plt.plot(epochs, historial['loss'], 'r-o', label='Pérdida (Loss)')
+    plt.title('Evolución de la Pérdida')
+    plt.xlabel('Épocas')
+    plt.ylabel('Loss')
+    plt.grid(True)
+    plt.legend()
+
+    # Gráfico de Precisión (Accuracy)
+    plt.subplot(1, 2, 2)
+    plt.plot(epochs, historial['accuracy'], 'b-o', label='Precisión (Accuracy)')
+    plt.title('Evolución de la Precisión')
+    plt.xlabel('Épocas')
+    plt.ylabel('Accuracy (%)')
+    plt.grid(True)
+    plt.legend()
+
+    plt.tight_layout()
+    
+    # Guardar el gráfico como imagen
+    plt.savefig("grafico_entrenamiento.png")
+    print("\n📊 Gráfico guardado como 'grafico_entrenamiento.png'")
+    
+    # Mostrar el gráfico (si estás en Jupyter/Colab o tienes ventana gráfica)
+    plt.show()
+
+# ==========================================
 # MAIN
 # ==========================================
 if __name__ == "__main__":
-    # AJUSTA ESTA RUTA A DONDE TENGAS TUS FOTOS
     DATASET_ROOT = "../data/ASL_Dataset_Raw" 
-    
-    # Rutas de salida
-    ONNX_PATH = "asl_cnn.onnx" # Se guardará en la carpeta actual
+    ONNX_PATH = "asl_cnn.onnx"
     LABEL_PATH = "labels.json"
 
     # 1. Cargar
@@ -147,10 +181,12 @@ if __name__ == "__main__":
     with open(LABEL_PATH, 'w') as f:
         json.dump(loader.dataset.classes, f)
     
-    # 3. Entrenar
-    # NOTA: El num_classes se detecta automático del dataset
+    # 3. Entrenar y obtener historial
     model = CNN_ASL_RGB(num_classes=len(loader.dataset.classes))
-    train(model, loader, epochs=20) # 20 épocas para asegurar aprendizaje
+    historial_entrenamiento = train(model, loader, epochs=20) 
 
-    # 4. Exportar
+    # 4. Graficar los resultados (NUEVO)
+    graficar_entrenamiento(historial_entrenamiento)
+
+    # 5. Exportar
     export_onnx(model, ONNX_PATH)

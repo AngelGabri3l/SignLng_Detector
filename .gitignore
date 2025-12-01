@@ -1,8 +1,6 @@
 # --- 1. Entorno Virtual (¡CRÍTICO!) ---
 # Nunca subas las librerías instaladas, pesan mucho y cada PC las instala diferente.
-venv/
-env/
-.env
+venv
 
 __pycache__/
 *.pyc
